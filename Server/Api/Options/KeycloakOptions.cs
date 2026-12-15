@@ -10,7 +10,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace GuidelineService.Api.Options;
+namespace Gaeco.Guideline.Api.Options;
 
 /// <summary>
 /// Provides a class to manage connection information for keycloak.
@@ -41,21 +41,54 @@ public class KeycloakOptions
 	[Required]
 	public string RealmUrl => $"{ServerUrl}/realms/{Realm}";
 
+	/// <summary>The variable with the service's client id, set by the AppOrchestrator per container.</summary>
+	public const string ClientIdVariable = "KEYCLOAK_CLIENT_ID";
+
+	/// <summary>The variable with the secret of the client in <see cref="ClientIdVariable"/>.</summary>
+	public const string ClientSecretVariable = "KEYCLOAK_CLIENT_SECRET";
+
 	/// <summary>
-	/// ClientId used in the connection.
+	/// The realm client whose roles decide who is an admin (<c>Keycloak:AdminClientId</c>): the client
+	/// the PluginHost exchanges the token of the PlatformConfig client for (<c>core-platform-config</c>).
 	/// </summary>
 	[Required]
-	public string ClientId
+	public string AdminClientId
+	{
+		get; set;
+	} = string.Empty;
+
+	/// <summary>
+	/// The service's own client (<c>core-guideline</c>): the audience an access token must name in <c>aud</c>, and
+	/// the login to Kafka. <c>Keycloak:ClientId</c>, else <see cref="ClientIdVariable"/>.
+	/// </summary>
+	[Required(ErrorMessage = $"{ClientIdVariable} is not set: the service's Keycloak client, which the AppOrchestrator sets.")]
+	public string? ClientId
 	{
 		get; set;
 	}
 
-	/// <summary>
-	/// ClientSecret used in the connection.
-	/// </summary>
-	[Required]
-	public string ClientSecret
+	/// <summary>The secret of <see cref="ClientId"/>: <c>Keycloak:ClientSecret</c>, else <see cref="ClientSecretVariable"/>.</summary>
+	[Required(ErrorMessage = $"{ClientSecretVariable} is not set: the secret of the service's Keycloak client, which the AppOrchestrator sets.")]
+	public string? ClientSecret
 	{
 		get; set;
 	}
+
+	/// <summary>Takes <see cref="ClientId"/> and <see cref="ClientSecret"/> from the AppOrchestrator's variables where they are not configured.</summary>
+	public void FallBackToVariables(IConfiguration configuration)
+	{
+		if (string.IsNullOrEmpty(ClientId))
+			ClientId = configuration[ClientIdVariable];
+		if (string.IsNullOrEmpty(ClientSecret))
+			ClientSecret = configuration[ClientSecretVariable];
+	}
+
+	/// <summary>
+	/// The client role of an admin; only admins upload, check and delete guidelines.
+	/// </summary>
+	[Required]
+	public string AdminRole
+	{
+		get; set;
+	} = string.Empty;
 }

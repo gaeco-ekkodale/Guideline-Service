@@ -8,12 +8,12 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using GuidelineService.Api.Infrastructure;
-using GuidelineService.Api.Options;
+using Gaeco.Guideline.Api.Infrastructure;
+using Gaeco.Guideline.Api.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
-namespace GuidelineService.Api.Extensions.ServiceExtensions;
+namespace Gaeco.Guideline.Api.Extensions.ServiceExtensions;
 
 /// <summary>
 /// Extensions for data access related operations such as registering the Entity Framework Core context.
@@ -36,7 +36,10 @@ public static class DataAccessExtensions
 				$"Port={postgresOptions.Port};" +
 				$"Database={postgresOptions.Database};" +
 				$"Username={postgresOptions.User};" +
-				$"Password={postgresOptions.Password}");
+				$"Password={postgresOptions.Password};" +
+				// The .NET 10 (Ubuntu) runtime image has no libgssapi_krb5; without this Npgsql 10 tries GSS
+				// encryption first and logs an error on every connection.
+				"GSS Encryption Mode=Disable");
 		}, ServiceLifetime.Scoped, ServiceLifetime.Scoped);
 	}
 }

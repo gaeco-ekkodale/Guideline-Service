@@ -13,13 +13,13 @@ using System.Linq;
 using Guideline.Model.Enums;
 using Guideline.Model.Model;
 
-namespace GuidelineService.Tests;
+namespace Gaeco.Guideline.Api.Tests;
 
 public static class TestUtils
 {
 	public static IGuideline CreateGuideline()
 	{
-		var guideline = new Guideline.Model.Model.Guideline();
+		var guideline = new global::Guideline.Model.Model.Guideline();
 
 		const string pathToCSV = @"..\..\..\..\Testdata\Sofistik\Autobahn_GmbH_Merkmale.csv";
 		const string complexDataItem1 = "SofistikTree";
@@ -30,8 +30,6 @@ public static class TestUtils
 		// sample domain
 		var domain = new Domain() { Name = "ekkodale" };
 		guideline.Domain = domain;
-
-		const string RevitClassification = "OST_GenericModel";
 
 		// sample parent classification
 		var parentclass = new Classification() { Name = "Tragwerk" };
@@ -44,48 +42,6 @@ public static class TestUtils
 		subclass.AddParentClassification(parentclass);
 
 		var pset = new PropertySet() { Name = "MyPset" };
-
-		//sample Mapping
-		var mapping = new Mapping()
-		{
-			SourceApplication = SourceSystems.Revit,
-			ClassificationMap = new ClassificationMapping()
-			{
-				SourceClassificationName = RevitClassification,
-				TargetClassification = subclass,
-				SourceClassificationParameterName = "MyClassificationParam",
-				SourceClassificationParameterValue = subclass.Name,
-			}
-		};
-		guideline.Mappings.Add(mapping);
-
-		//sample Mapping
-		var mappingAsterixSubmapping = new Mapping()
-		{
-			SourceApplication = SourceSystems.Revit,
-			ClassificationMap = new ClassificationMapping()
-			{
-				SourceClassificationName = "*",
-				TargetClassification = subclass,
-				SourceClassificationParameterName = "MyClassificationParam",
-				SourceClassificationParameterValue = subclass.Name,
-			}
-		};
-		guideline.Mappings.Add(mappingAsterixSubmapping);
-
-
-		// sample asterix mapping
-		var asterixMapping = new Mapping()
-		{
-			SourceApplication = SourceSystems.Revit,
-			ClassificationMap = new ClassificationMapping()
-			{
-				SourceClassificationName = "*",
-				TargetClassification = subclass
-			}
-		};
-		guideline.Mappings.Add(asterixMapping);
-
 
 		// some sample properties
 		var prop = new PropertySimple()
@@ -145,16 +101,6 @@ public static class TestUtils
 		};
 		subclass.ClassificationProperties.Add(classpropSuperEnumObjektgruppe);
 
-		//Assign parameter mappings
-		mapping.ParameterMappings.Add(new ParameterMapping()
-		{
-			SourceParameter = propSuperEnumObjectgruppe.Name,
-			TargetParameter = classpropSuperEnumObjektgruppe,
-			SourceParameterValueType = "TEXT",
-			IsBuiltIn = false,
-			UsageType = UsageType.Instance
-		});
-
 		// Objektklasse
 		// Objekttyp
 		var propSuperEnumObjektklasse = new PropertySuperEnum()
@@ -176,16 +122,6 @@ public static class TestUtils
 		};
 		subclass.ClassificationProperties.Add(classpropSuperEnumObjektklasse);
 
-		//Assign parameter mappings
-		mapping.ParameterMappings.Add(new ParameterMapping()
-		{
-			SourceParameter = propSuperEnumObjektklasse.Name,
-			TargetParameter = classpropSuperEnumObjektklasse,
-			SourceParameterValueType = "TEXT",
-			IsBuiltIn = false,
-			UsageType = UsageType.Instance
-		});
-
 		// Objekttyp
 		var propSuperEnumObjekttyp = new PropertySuperEnum()
 		{
@@ -205,16 +141,6 @@ public static class TestUtils
 			}
 		};
 		subclass.ClassificationProperties.Add(classpropSuperEnumObjekttyp);
-
-		//Assign parameter mappings
-		mapping.ParameterMappings.Add(new ParameterMapping()
-		{
-			SourceParameter = propSuperEnumObjekttyp.Name,
-			TargetParameter = classpropSuperEnumObjekttyp,
-			SourceParameterValueType = "TEXT",
-			IsBuiltIn = false,
-			UsageType = UsageType.Instance
-		});
 
 		return guideline;
 	}

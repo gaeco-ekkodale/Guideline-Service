@@ -8,16 +8,16 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using GuidelineService.Api.Models;
+using Gaeco.Guideline.Api.Models;
 
-namespace GuidelineService.Api.DTOs;
+namespace Gaeco.Guideline.Api.DTOs;
 
 /// <summary>
 /// Represents the metadata of an uploaded guideline returned to API clients.
 /// </summary>
 public class GuidelineDto
 {
-	/// <summary>The unique identifier of the guideline.</summary>
+	/// <summary>The unique identifier of the guideline, taken from the guideline file's own Identifier.</summary>
 	public Guid Id
 	{
 		get; set;
@@ -53,6 +53,39 @@ public class GuidelineDto
 		get; set;
 	}
 
+	/// <summary>The classifications the guideline declares; null while not counted yet.</summary>
+	public int? ClassificationCount
+	{
+		get; set;
+	}
+
+	/// <summary>The properties the guideline declares; null while not counted yet.</summary>
+	public int? PropertyCount
+	{
+		get; set;
+	}
+
+	/// <summary>The property sets the guideline declares; null while not counted yet.</summary>
+	public int? PropertySetCount
+	{
+		get; set;
+	}
+
+	/// <summary>Who the guideline belongs to: the ID of the package that brought it, or <c>admin</c>.</summary>
+	public string Owner { get; set; } = GuidelineOwner.Admin;
+
+	/// <summary>The package the guideline was archived from; null while it is not archived.</summary>
+	public string? ArchivedFrom
+	{
+		get; set;
+	}
+
+	/// <summary>When the guideline was archived; null while it is not archived.</summary>
+	public DateTimeOffset? ArchivedAt
+	{
+		get; set;
+	}
+
 	/// <summary>
 	/// Creates a <see cref="GuidelineDto"/> from a <see cref="GuidelineMetadata"/> domain entity.
 	/// </summary>
@@ -67,6 +100,12 @@ public class GuidelineDto
 		Size = guideline.Size,
 		Etag = guideline.Etag,
 		CreatedAt = guideline.CreatedAt,
-		UpdatedAt = guideline.UpdatedAt
+		UpdatedAt = guideline.UpdatedAt,
+		ClassificationCount = guideline.ClassificationCount,
+		PropertyCount = guideline.PropertyCount,
+		PropertySetCount = guideline.PropertySetCount,
+		Owner = guideline.Owner,
+		ArchivedFrom = guideline.ArchivedFrom,
+		ArchivedAt = guideline.ArchivedAt,
 	};
 }

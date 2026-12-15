@@ -10,7 +10,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace GuidelineService.Api.Options;
+namespace Gaeco.Guideline.Api.Options;
 
 /// <summary>
 /// Represents the configuration options for a PostgreSQL database connection.

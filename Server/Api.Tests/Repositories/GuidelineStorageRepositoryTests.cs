@@ -8,26 +8,26 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using GuidelineService.Api.Repositories;
-using Minio;
-using Minio.DataModel.Args;
-using Minio.DataModel.Response;
-using Minio.Exceptions;
+using Amazon.Runtime;
+using Amazon.S3;
+using Amazon.S3.Model;
+using Gaeco.Guideline.Api.Repositories;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using System.Net;
 using Xunit;
 
-namespace GuidelineService.Api.Tests.Repositories;
+namespace Gaeco.Guideline.Api.Tests.Repositories;
 
 public class GuidelineStorageRepositoryTests
 {
-    private readonly IMinioClient _minioClient;
+    private readonly IAmazonS3 _s3Client;
     private readonly GuidelineStorageRepository _repo;
 
     public GuidelineStorageRepositoryTests()
     {
-        _minioClient = Substitute.For<IMinioClient>();
-        _repo = new GuidelineStorageRepository(_minioClient);
+        _s3Client = Substitute.For<IAmazonS3>();
+        _repo = new GuidelineStorageRepository(_s3Client);
     }
 
     [Fact]
@@ -36,22 +36,23 @@ public class GuidelineStorageRepositoryTests
         var bucketName = "guidelines";
         var objectKey = "id.json";
         var contentType = "application/json";
-        var fileContent = "{}";
 
-        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(fileContent));
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"));
 
-        _minioClient.BucketExistsAsync(Arg.Any<BucketExistsArgs>(), Arg.Any<CancellationToken>())
-            .Returns(true);
-
-        _minioClient.PutObjectAsync(Arg.Any<PutObjectArgs>(), Arg.Any<CancellationToken>())
-            .Returns(new PutObjectResponse(HttpStatusCode.OK, bucketName, new Dictionary<string, string>(), 0, objectKey));
+        BucketExists();
+        _s3Client.PutObjectAsync(Arg.Any<PutObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new PutObjectResponse { ETag = "\"etag-1\"", HttpStatusCode = HttpStatusCode.OK });
 
         var result = await _repo.UploadAsync(bucketName, objectKey, stream, contentType);
 
-        Assert.Equal(objectKey, result.ObjectName);
+        Assert.Equal(objectKey, result.ObjectKey);
+        Assert.Equal("etag-1", result.Etag);
 
-        await _minioClient.DidNotReceive().MakeBucketAsync(Arg.Any<MakeBucketArgs>(), Arg.Any<CancellationToken>());
-        await _minioClient.Received(1).PutObjectAsync(Arg.Any<PutObjectArgs>(), Arg.Any<CancellationToken>());
+        await _s3Client.DidNotReceive().PutBucketAsync(Arg.Any<PutBucketRequest>(), Arg.Any<CancellationToken>());
+        await _s3Client.Received(1).PutObjectAsync(
+            Arg.Is<PutObjectRequest>(r => r.BucketName == bucketName && r.Key == objectKey
+                && r.ContentType == contentType && r.InputStream == stream && !r.AutoCloseStream),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -59,63 +60,58 @@ public class GuidelineStorageRepositoryTests
     {
         var bucketName = "guidelines";
         var objectKey = "id.json";
-        var contentType = "application/json";
-        var fileContent = "{}";
-
-        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(fileContent));
-
-        _minioClient.BucketExistsAsync(Arg.Any<BucketExistsArgs>(), Arg.Any<CancellationToken>())
-            .Returns(false);
-
-        _minioClient.MakeBucketAsync(Arg.Any<MakeBucketArgs>(), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-
-        _minioClient.PutObjectAsync(Arg.Any<PutObjectArgs>(), Arg.Any<CancellationToken>())
-            .Returns(new PutObjectResponse(HttpStatusCode.OK, bucketName, new Dictionary<string, string>(), 0, objectKey));
-
-        var result = await _repo.UploadAsync(bucketName, objectKey, stream, contentType);
-
-        Assert.Equal(objectKey, result.ObjectName);
-
-        await _minioClient.Received(1).MakeBucketAsync(Arg.Any<MakeBucketArgs>(), Arg.Any<CancellationToken>());
-        await _minioClient.Received(1).PutObjectAsync(Arg.Any<PutObjectArgs>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task UploadAsync_WhenPutObjectReturnsNullObjectName_ThrowsException()
-    {
-        var bucketName = "guidelines";
-        var objectKey = "id.json";
-        var contentType = "application/json";
 
         using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"));
 
-        _minioClient.BucketExistsAsync(Arg.Any<BucketExistsArgs>(), Arg.Any<CancellationToken>())
-            .Returns(true);
+        BucketMissing();
+        _s3Client.PutObjectAsync(Arg.Any<PutObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new PutObjectResponse { ETag = "\"etag-1\"", HttpStatusCode = HttpStatusCode.OK });
 
-        _minioClient.PutObjectAsync(Arg.Any<PutObjectArgs>(), Arg.Any<CancellationToken>())
-            .Returns(new PutObjectResponse(HttpStatusCode.OK, bucketName, new Dictionary<string, string>(), 0, null));
+        var result = await _repo.UploadAsync(bucketName, objectKey, stream, "application/json");
 
-        var ex = await Assert.ThrowsAsync<Exception>(() => _repo.UploadAsync(bucketName, objectKey, stream, contentType));
-        Assert.Contains("ObjectName is null or empty", ex.Message);
+        Assert.Equal(objectKey, result.ObjectKey);
+
+        await _s3Client.Received(1).PutBucketAsync(
+            Arg.Is<PutBucketRequest>(r => r.BucketName == bucketName), Arg.Any<CancellationToken>());
+        await _s3Client.Received(1).PutObjectAsync(Arg.Any<PutObjectRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task UploadAsync_WhenMinioThrowsException_RethrowsAsException()
+    public async Task UploadAsync_WhenPutObjectReturnsNoEtag_ThrowsException()
     {
-        var bucketName = "guidelines";
-        var objectKey = "id.json";
-        var contentType = "application/json";
-
         using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"));
 
-        _minioClient.BucketExistsAsync(Arg.Any<BucketExistsArgs>(), Arg.Any<CancellationToken>())
-            .Returns(true);
+        BucketExists();
+        _s3Client.PutObjectAsync(Arg.Any<PutObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new PutObjectResponse { HttpStatusCode = HttpStatusCode.OK });
 
-        _minioClient.PutObjectAsync(Arg.Any<PutObjectArgs>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<PutObjectResponse>(new MinioException("Connection failed")));
+        var ex = await Assert.ThrowsAsync<Exception>(() => _repo.UploadAsync("guidelines", "id.json", stream, "application/json"));
+        Assert.Contains("ETag is null or empty", ex.Message);
+    }
 
-        var ex = await Assert.ThrowsAsync<Exception>(() => _repo.UploadAsync(bucketName, objectKey, stream, contentType));
+    [Fact]
+    public async Task UploadAsync_WhenS3ThrowsException_RethrowsAsException()
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"));
+
+        BucketExists();
+        _s3Client.PutObjectAsync(Arg.Any<PutObjectRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AmazonS3Exception("Connection failed"));
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => _repo.UploadAsync("guidelines", "id.json", stream, "application/json"));
+        Assert.Contains("Fehler beim Hochladen", ex.Message);
+    }
+
+    [Fact]
+    public async Task UploadAsync_WhenS3IsUnreachable_RethrowsAsException()
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"));
+
+        BucketExists();
+        _s3Client.PutObjectAsync(Arg.Any<PutObjectRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AmazonClientException("No connection"));
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => _repo.UploadAsync("guidelines", "id.json", stream, "application/json"));
         Assert.Contains("Fehler beim Hochladen", ex.Message);
     }
 
@@ -125,25 +121,80 @@ public class GuidelineStorageRepositoryTests
         var bucketName = "guidelines";
         var objectKey = "id.json";
 
-        _minioClient.RemoveObjectAsync(Arg.Any<RemoveObjectArgs>(), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        _s3Client.DeleteObjectAsync(Arg.Any<DeleteObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new DeleteObjectResponse());
 
         await _repo.RemoveAsync(bucketName, objectKey);
 
-        await _minioClient.Received(1).RemoveObjectAsync(Arg.Any<RemoveObjectArgs>(), Arg.Any<CancellationToken>());
+        await _s3Client.Received(1).DeleteObjectAsync(
+            Arg.Is<DeleteObjectRequest>(r => r.BucketName == bucketName && r.Key == objectKey),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task RemoveAsync_WhenMinioThrowsException_RethrowsAsException()
+    public async Task RemoveAsync_WhenS3ThrowsException_RethrowsAsException()
     {
-        var bucketName = "guidelines";
-        var objectKey = "id.json";
+        _s3Client.DeleteObjectAsync(Arg.Any<DeleteObjectRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AmazonS3Exception("Access denied"));
 
-        _minioClient.RemoveObjectAsync(Arg.Any<RemoveObjectArgs>(), Arg.Any<CancellationToken>())
-            .Returns(x => throw new MinioException("Access denied"));
-
-        var ex = await Assert.ThrowsAsync<Exception>(() => _repo.RemoveAsync(bucketName, objectKey));
+        var ex = await Assert.ThrowsAsync<Exception>(() => _repo.RemoveAsync("guidelines", "id.json"));
         Assert.Contains("Fehler beim Löschen", ex.Message);
     }
 
+    [Fact]
+    public async Task GetAsync_ReturnsResponseStreamWithoutBuffering()
+    {
+        var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"));
+        _s3Client.GetObjectAsync(Arg.Any<GetObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new GetObjectResponse { ResponseStream = content });
+
+        var result = await _repo.GetAsync("guidelines", "id.json");
+
+        Assert.Same(content, result);
+        await _s3Client.Received(1).GetObjectAsync(
+            Arg.Is<GetObjectRequest>(r => r.BucketName == "guidelines" && r.Key == "id.json"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetAsync_WhenObjectIsMissing_ThrowsFileNotFound()
+    {
+        _s3Client.GetObjectAsync(Arg.Any<GetObjectRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AmazonS3Exception("Not found") { ErrorCode = "NoSuchKey", StatusCode = HttpStatusCode.NotFound });
+
+        var ex = await Assert.ThrowsAsync<FileNotFoundException>(() => _repo.GetAsync("guidelines", "id.json"));
+        Assert.Equal("id.json", ex.FileName);
+    }
+
+    [Fact]
+    public async Task GetAsync_WhenTheStorageFails_RethrowsAsException()
+    {
+        _s3Client.GetObjectAsync(Arg.Any<GetObjectRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AmazonS3Exception("Unavailable") { StatusCode = HttpStatusCode.ServiceUnavailable });
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => _repo.GetAsync("guidelines", "id.json"));
+        Assert.Contains("Fehler beim Laden", ex.Message);
+    }
+
+    // AmazonS3Util.DoesS3BucketExistV2Async probes the bucket; a NoSuchBucket error means it is missing.
+    private void BucketExists()
+    {
+        _s3Client.GetBucketAclAsync(Arg.Any<GetBucketAclRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new GetBucketAclResponse());
+        _s3Client.HeadBucketAsync(Arg.Any<HeadBucketRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new HeadBucketResponse());
+    }
+
+    private void BucketMissing()
+    {
+        var noSuchBucket = new AmazonS3Exception("The specified bucket does not exist")
+        {
+            ErrorCode = "NoSuchBucket",
+            StatusCode = HttpStatusCode.NotFound
+        };
+        _s3Client.GetBucketAclAsync(Arg.Any<GetBucketAclRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(noSuchBucket);
+        _s3Client.HeadBucketAsync(Arg.Any<HeadBucketRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(noSuchBucket);
+    }
 }

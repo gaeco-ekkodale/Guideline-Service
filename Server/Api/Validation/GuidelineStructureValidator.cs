@@ -8,7 +8,18 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-namespace GuidelineService.Api.Validation;
+namespace Gaeco.Guideline.Api.Validation;
+
+/// <summary>An element as the structure check sees it.</summary>
+/// <param name="Identifier">Its identifier.</param>
+/// <param name="Name">Its name.</param>
+public readonly record struct StructureElement(string? Identifier, string? Name);
+
+/// <summary>A classification as the structure check sees it.</summary>
+/// <param name="Identifier">Its identifier.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="PropertyIdentifiers">The identifiers of its classification properties, or null if it has no list.</param>
+public readonly record struct StructureClassification(string? Identifier, string? Name, IEnumerable<string?>? PropertyIdentifiers);
 
 /// <summary>
 /// Performs fast structural validation on a deserialized guideline
@@ -22,37 +33,63 @@ public static class GuidelineStructureValidator
 	/// </summary>
 	/// <param name="guideline">The deserialized guideline to validate.</param>
 	/// <returns>A result containing all validation errors, if any.</returns>
-	public static GuidelineValidationResult Validate(Guideline.Model.Model.Guideline? guideline)
+	public static GuidelineValidationResult Validate(global::Guideline.Model.Model.Guideline? guideline)
 	{
-		var result = new GuidelineValidationResult();
-
 		if (guideline == null)
 		{
+			var result = new GuidelineValidationResult();
 			result.Errors.Add("Guideline is null.");
 			return result;
 		}
 
-		if (string.IsNullOrEmpty(guideline.Identifier))
+		var domain = guideline.Domain;
+		return Validate(
+			guideline.Identifier,
+			domain is not null,
+			domain?.Classifications?.Select(c => new StructureClassification(c.Identifier, c.Name, c.ClassificationProperties?.Select(cp => cp.Identifier))).ToList(),
+			domain?.Properties?.Select(p => new StructureElement(p.Identifier, p.Name)),
+			domain?.PropertySets?.Select(s => new StructureElement(s.Identifier, s.Name)));
+	}
+
+	/// <summary>
+	/// Validates the structure of a guideline given as its parts, as a reader that holds no object
+	/// graph sees them; the same checks and messages as for a Guideline.Model guideline.
+	/// </summary>
+	/// <param name="identifier">The identifier of the guideline.</param>
+	/// <param name="hasDomain">Whether the guideline has a domain; nothing else is checked without one.</param>
+	/// <param name="classifications">The classifications of the domain, or null if it has no list.</param>
+	/// <param name="properties">The properties of the domain, or null if it has no list.</param>
+	/// <param name="propertySets">The property sets of the domain, or null if it has no list.</param>
+	public static GuidelineValidationResult Validate(
+		string? identifier,
+		bool hasDomain,
+		IReadOnlyCollection<StructureClassification>? classifications,
+		IEnumerable<StructureElement>? properties,
+		IEnumerable<StructureElement>? propertySets)
+	{
+		var result = new GuidelineValidationResult();
+
+		if (string.IsNullOrEmpty(identifier))
 		{
 			result.Errors.Add("Guideline Identifier is null or empty.");
 		}
 
-		if (guideline.Domain == null)
+		if (!hasDomain)
 		{
 			result.Errors.Add("Guideline Domain is null.");
 			return result;
 		}
 
-		ValidateClassifications(guideline.Domain, result);
-		ValidateProperties(guideline.Domain, result);
-		ValidatePropertySets(guideline.Domain, result);
+		ValidateClassifications(classifications, result);
+		ValidateElements(properties, "Property", result);
+		ValidateElements(propertySets, "PropertySet", result);
 
 		return result;
 	}
 
-	private static void ValidateClassifications(Guideline.Model.Model.IDomain domain, GuidelineValidationResult result)
+	private static void ValidateClassifications(IReadOnlyCollection<StructureClassification>? classifications, GuidelineValidationResult result)
 	{
-		if (domain.Classifications == null || domain.Classifications.Count == 0)
+		if (classifications == null || classifications.Count == 0)
 		{
 			result.Errors.Add("Guideline Domain has no classifications.");
 			return;
@@ -60,7 +97,7 @@ public static class GuidelineStructureValidator
 
 		var seenIds = new HashSet<string>(StringComparer.Ordinal);
 
-		foreach (var classification in domain.Classifications)
+		foreach (var classification in classifications)
 		{
 			if (string.IsNullOrEmpty(classification.Identifier))
 			{
@@ -75,68 +112,41 @@ public static class GuidelineStructureValidator
 		}
 	}
 
-	private static void ValidateClassificationProperties(Guideline.Model.Model.IClassification classification, GuidelineValidationResult result)
+	private static void ValidateClassificationProperties(StructureClassification classification, GuidelineValidationResult result)
 	{
-		if (classification.ClassificationProperties == null)
+		if (classification.PropertyIdentifiers == null)
 		{
 			return;
 		}
 
-		var seenIds = new HashSet<string>(StringComparer.Ordinal);
-
-		foreach (var cp in classification.ClassificationProperties)
+		foreach (var identifier in classification.PropertyIdentifiers)
 		{
-			if (string.IsNullOrEmpty(cp.Identifier))
+			if (string.IsNullOrEmpty(identifier))
 			{
 				result.Errors.Add($"ClassificationProperty has a null or empty Identifier in Classification '{classification.Identifier ?? classification.Name ?? "unknown"}'.");
 			}
-			//else if (!seenIds.Add(cp.Identifier))
-			//{
-			//	result.Errors.Add($"Duplicate ClassificationProperty Identifier '{cp.Identifier}' in Classification '{classification.Identifier ?? classification.Name ?? "unknown"}'.");
-			//}
 		}
 	}
 
-	private static void ValidateProperties(Guideline.Model.Model.IDomain domain, GuidelineValidationResult result)
+	/// <summary>Properties and property sets: every one needs an identifier, unique among its kind.</summary>
+	private static void ValidateElements(IEnumerable<StructureElement>? elements, string kind, GuidelineValidationResult result)
 	{
-		if (domain.Properties == null)
+		if (elements == null)
 		{
 			return;
 		}
 
 		var seenIds = new HashSet<string>(StringComparer.Ordinal);
 
-		foreach (var prop in domain.Properties)
+		foreach (var element in elements)
 		{
-			if (string.IsNullOrEmpty(prop.Identifier))
+			if (string.IsNullOrEmpty(element.Identifier))
 			{
-				result.Errors.Add($"Property has a null or empty Identifier (Name: '{prop.Name ?? "unknown"}').");
+				result.Errors.Add($"{kind} has a null or empty Identifier (Name: '{element.Name ?? "unknown"}').");
 			}
-			else if (!seenIds.Add(prop.Identifier))
+			else if (!seenIds.Add(element.Identifier))
 			{
-				result.Errors.Add($"Duplicate Property Identifier '{prop.Identifier}'.");
-			}
-		}
-	}
-
-	private static void ValidatePropertySets(Guideline.Model.Model.IDomain domain, GuidelineValidationResult result)
-	{
-		if (domain.PropertySets == null)
-		{
-			return;
-		}
-
-		var seenIds = new HashSet<string>(StringComparer.Ordinal);
-
-		foreach (var ps in domain.PropertySets)
-		{
-			if (string.IsNullOrEmpty(ps.Identifier))
-			{
-				result.Errors.Add($"PropertySet has a null or empty Identifier (Name: '{ps.Name ?? "unknown"}').");
-			}
-			else if (!seenIds.Add(ps.Identifier))
-			{
-				result.Errors.Add($"Duplicate PropertySet Identifier '{ps.Identifier}'.");
+				result.Errors.Add($"Duplicate {kind} Identifier '{element.Identifier}'.");
 			}
 		}
 	}

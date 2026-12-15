@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- net8.0 as well, for plugins that run on .NET 8. -->
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <Version>1.0.0-preview.25</Version>
+    <Authors>ekkodale GmbH</Authors>
+    <Company>ekkodale GmbH</Company>
+    <Description>Kafka contract of the gaeco GuidelineService: a compacted topic with one header per guideline and one self-contained message per classification (with its classification properties and their property and property-set definitions), CloudEvents headers and tombstones for deletes.</Description>
+    <PackageTags>gaeco;guideline;kafka;events</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

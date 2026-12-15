@@ -1,12 +1,12 @@
-<div align="center">
+﻿<div align="center">
   <img src="https://raw.githubusercontent.com/gaeco-ekkodale/.github/main/assets/gaeco_logo_horizontal_color.png" width="200" alt="gaeco logo">
 
-  # GuidelineService
+  # core-guideline
 
-  <em>Stores the gaeco guideline and serves the classifications, properties and standard mappings it defines.</em>
+  <em>Stores the gaeco guideline and serves the classifications and properties it defines.</em>
 
   [![License](https://img.shields.io/badge/license-fair--code-blue.svg)](LICENSE.md)
-  [![Version](https://img.shields.io/github/v/release/gaeco-ekkodale/Guideline-Service)](../../releases)
+  [![Version](https://img.shields.io/github/v/release/gaeco-ekkodale/core-guideline)](../../releases)
 
   [gaeco-ekkodale Organization](https://github.com/gaeco-ekkodale) · [All Repos](https://github.com/orgs/gaeco-ekkodale/repositories)
 </div>
@@ -19,68 +19,58 @@ gaeco (Graphs for Architecture, Engineering, Construction, Operations) is an eve
 
 ---
 
-## What this service does
+## What it does
 
-The guideline is the core of gaeco's classification model: a JSON document that determines the classifications, the properties on each classification, and the mappings to external building-industry standards. The GuidelineService accepts that document, stores it, and serves the contained classifications and properties to the rest of the platform.
+core-guideline stores the guidelines of gaeco: `.guideline` JSON files that define the
+classifications, their properties and property sets. Where it defines what things are, the
+[Ontology service](https://github.com/gaeco-ekkodale/Ontology-Service) defines how they may be
+connected. The service publishes the content of every guideline on a Kafka topic, one message per
+classification; other services keep it as tables with the package `Gaeco.Guideline.Projection`. It
+has no UI: admins upload through [PlatformConfig](https://github.com/gaeco-ekkodale/PlatformConfig),
+apps through their package.
 
-Where this service defines *what* things are, the [OntologyService](https://github.com/gaeco-ekkodale/OntologyService) defines *how they may be connected*. Together they form the shared, versioned model that the [AccessService](https://github.com/gaeco-ekkodale/AccessService) attaches permissions to and the [InstanceService](https://github.com/gaeco-ekkodale/InstanceService) validates building data against.
+## Running it
 
-This is a server-only service; guidelines are uploaded through the [PlatformConfig](https://github.com/gaeco-ekkodale/PlatformConfig) admin UI or directly via the API.
+core-guideline is part of the gaeco platform core and runs with it; see the
+[quickstart](https://github.com/gaeco-ekkodale/gaeco).
 
-## Repository Structure
+## Develop locally
 
-- `Server/Api/`: ASP.NET Core Web API
-- `Server/Api.Tests/`: unit tests
-- `Server/Events/`: Kafka event contracts
-- `_docker/`: Compose definition, env schemas and the App Registry package manifest
-- `_docu/`: developer and user documentation, including the data model diagrams
-- `_pipeline/`: Azure DevOps CI/CD pipeline definitions
-- `_Eula/`: end user license agreement
-- `build/`: NUKE build scripts
-
-## Tech Stack
-
-- **Backend**: .NET 8, ASP.NET Core, Entity Framework Core, AutoMapper, Newtonsoft.Json, Swagger/Swashbuckle, OpenTelemetry
-- **Infrastructure**: MinIO (guideline file storage), Apache Kafka, Keycloak, PostgreSQL, Docker
-- **Build**: NUKE
-
-## Local Development
-
-### Prerequisites
-
-- Docker Desktop
-- .NET 8 SDK
-- The shared platform infrastructure (Keycloak, MinIO, Kafka) — see [`_docu/user/01-Installation.md`](_docu/user/01-Installation.md)
-
-### Start with Docker Compose
+Needs Docker, the .NET 10 SDK and the local gaeco stack (Keycloak, Kafka, S3).
 
 ```bash
 cd _docker
-docker compose -p guideline-service -f docker-compose.yml -f docker-compose-override.yml up -d
+cp .env.example .env
+docker compose up -d --build     # docker-compose.yml + docker-compose.override.yml
 ```
 
-Ports are driven by the `GUIDELINE_*_OUTERPORT` variables in the environment files; the API exposes Swagger at `/swagger`.
-
-## Build and Test
+The image restores the `Gaeco.*` and `Guideline.Model` packages with the build secret `nugetconfig`
+(`../../_docker/docker-compose-files/nuget.config`). Ports on `127.0.0.1`: API `5008`
+(Swagger at `/swagger`), PostgreSQL `5027`.
 
 ```bash
-./build.sh     # Linux/macOS
-.\build.ps1    # Windows
+dotnet run --project Server/Api      # appsettings.Development.json, http://localhost:5008
+dotnet test Gaeco.Guideline.sln      # Docker needed (Testcontainers)
 ```
 
-Backend tests: `dotnet test` from the repository root.
-
-## Integration
-
-- **Authentication**: Keycloak (OIDC/JWT). A client must authenticate before requesting data. Authentication is active whenever `ASPNETCORE_ENVIRONMENT` is not `Development`.
-- **Events**: every guideline upload publishes an event to Apache Kafka, so services holding local projections of classifications refresh without synchronous calls.
-- **Storage**: the guideline file itself lives in MinIO.
+| Folder | What |
+|---|---|
+| `Server/Api`, `Server/Api.Tests` | The service and its tests |
+| `Packages/Contracts` | `Gaeco.Guideline.Contracts`: the Kafka contract ([README](Packages/Contracts/README.md)) |
+| `Packages/Projection` | `Gaeco.Guideline.Projection`: the topic as tables for consumers ([README](Packages/Projection/README.md)) |
+| `_docker` | Compose files, env schemas and the package manifest for the AppOrchestrator |
+| `_Eula` | End user license agreement |
 
 ## Documentation
 
-- [Concepts](_docu/developer/01-Concepts.md)
-- [Patterns](_docu/developer/02-Patterns.md)
-- [Used Technologies](_docu/developer/03-Used-Technologies.md)
-- [Data Model](_docu/developer/04-Data-Model.md) · [Diagrams](_docu/developer/Datamodel/Readme.md)
-- [Software Architecture](_docu/developer/05-Software-Architecture.md)
-- [Installation](_docu/user/01-Installation.md) · [User Manual](_docu/user/02-User-Manual.md)
+- [User docs](docs/user/): [what a guideline decides](docs/user/01-guidelines.md),
+  [uploading, replacing and deleting](docs/user/02-uploading-and-replacing.md),
+  [when something is missing](docs/user/03-troubleshooting.md)
+- [Developer docs](docs/developer/): [architecture](docs/developer/01-architecture.md),
+  [interfaces](docs/developer/02-interfaces.md), [data model](docs/developer/03-data-model.md),
+  [configuration](docs/developer/04-configuration.md), [development](docs/developer/05-development.md),
+  [memory](docs/developer/06-memory.md)
+
+## License
+
+[Source Available](LICENSE.md)

@@ -8,7 +8,7 @@
 # via any medium, is strictly prohibited except as expressly permitted
 # under that license.
 
-packageId: guideline-service
+packageId: core-guideline
 version: 1.0.0
 name: Guideline Service
 description: "Gaeco Guideline Service - Manages and provides guidelines in the Gaeco ecosystem."
@@ -16,8 +16,8 @@ dockerComposeFile: "docker-compose.yml"
 envSchemaFile: ".env.schema.yaml"
 iconFile: "icon.svg"
 readmeFile: "README.md"
-documentationUrl: "https://dev.azure.com/ekkodale/gaeco/_wiki/wikis/GuidelineService%20Wiki?wikiVersion=GBdev&pagePath=/developer"
-repositoryUrl: "https://dev.azure.com/ekkodale/gaeco/_git/GuidelineService"
+documentationUrl: "https://github.com/gaeco-ekkodale/Guideline-Service/tree/main/docs"
+repositoryUrl: "https://github.com/gaeco-ekkodale/Guideline-Service"
 isPrivate: true
 tags:
   - gaeco

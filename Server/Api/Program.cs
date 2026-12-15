@@ -9,21 +9,29 @@
 // under that license.
 
 using System.Reflection;
-using Ekkodale.TelemetryExtensions;
+using Gaeco.Guideline.Api.Telemetry;
+using FastEndpoints;
+using FastEndpoints.Swagger;
 using GuidelineModelIO;
-using GuidelineService.Api.Extensions.ServiceExtensions;
-using GuidelineService.Api.Infrastructure;
-using GuidelineService.Api.Messaging.Producer;
-using GuidelineService.Api.Middleware;
-using GuidelineService.Api.Options;
-using GuidelineService.Api.Repositories;
-using GuidelineService.Api.Repositories.Interfaces;
-using GuidelineService.Api.Services;
+using Gaeco.Guideline.Api.Authorization;
+using Gaeco.Guideline.Api.Extensions.ServiceExtensions;
+using Gaeco.Guideline.Api.Hubs;
+using Gaeco.Guideline.Api.Infrastructure;
+using Gaeco.Guideline.Api.Messaging;
+using Gaeco.Guideline.Api.Middleware;
+using Gaeco.Guideline.Api.Options;
+using Gaeco.Guideline.Api.Repositories;
+using Gaeco.Guideline.Api.Repositories.Interfaces;
+using Gaeco.Guideline.Api.Services;
+using Gaeco.Guideline.Api.Services.Publishing;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.OpenApi.Models;
-using Minio;
+using Microsoft.Extensions.Options;
+using NSwag;
+using Amazon.Runtime;
+using Amazon.S3;
 using Throw;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -34,28 +42,36 @@ TelemetryOptions? telOpts = configuration.GetSection("OpenTelemetry").Get<Teleme
 telOpts.ThrowIfNull("OpenTelemetry configuration is missing");
 builder.AddMonitoring(telOpts, Assembly.GetExecutingAssembly());
 
-builder.Services.AddSwaggerGen(options =>
-{
-	options.SwaggerDoc("v1", new OpenApiInfo
+builder.Services.AddFastEndpoints()
+	.SwaggerDocument(o =>
 	{
-		Version = "v1",
-		Title = "Guideline API",
-		Description = "An ASP.NET Core Web API for managing guideline",
+		// Every operation is tagged explicitly ("Guideline", the former controller name), as before.
+		o.AutoTagPathSegmentIndex = 0;
+		// Schema names as before (GuidelineDto, ProblemDetails); no schemas for route-only requests.
+		o.ShortSchemaNames = true;
+		o.RemoveEmptyRequestSchema = true;
+		o.DocumentSettings = s =>
+		{
+			s.DocumentName = "v1";
+			s.Version = "v1";
+			s.Title = "Guideline API";
+			s.Description = "An ASP.NET Core Web API for managing guideline";
+		};
 	});
-	var xmlFilename = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
-	options.IncludeXmlComments(System.IO.Path.Combine(AppContext.BaseDirectory, xmlFilename), true);
-});
 
+// RFC 9110 problem details bodies (incl. traceId) for 404/400 responses, as the former [ApiController] produced them.
+builder.Services.AddProblemDetails();
+
+// The service's own client: the audience of its API and its login to Kafka.
 builder.Services.AddOptions<KeycloakOptions>()
 	.Bind(builder.Configuration.GetSection("Keycloak"))
-	.ValidateDataAnnotations();
+	.PostConfigure(options => options.FallBackToVariables(configuration))
+	.ValidateDataAnnotations()
+	// The broker accepts only logged-in apps: a missing client fails the start, not the first send.
+	.ValidateOnStart();
 
-builder.Services.AddControllers().AddNewtonsoftJson(options =>
-{
-	// GuidelineReaderWriter.GetSettings() was removed in Guideline.Model 2.1.12.
-	// Guideline (de)serialization is handled by GuidelineReaderWriter directly,
-	// so the global MVC serializer keeps its default TypeNameHandling.None.
-});
+// Guideline (de)serialization is handled by GuidelineReaderWriter directly; API responses only carry
+// the flat GuidelineDto, which System.Text.Json (web defaults: camelCase) writes as Newtonsoft did.
 builder.Services.AddRouting(options => options.LowercaseUrls = true);
 
 //MapperConfiguration mapperConfiguration = new MapperConfiguration((cfg) =>
@@ -72,32 +88,66 @@ builder.Services.AddSingleton(guidelineReaderWriter);
 
 //builder.Services.AddSingleton<ClassificationService>();
 
-builder.Services.Configure<MinioOptions>(configuration.GetSection("Minio"));
-builder.Services.Configure<KafkaOptions>(configuration.GetSection("Kafka"));
+builder.Services.AddOptions<S3Options>()
+	.Bind(configuration.GetSection(S3Options.SectionName))
+	.ValidateDataAnnotations()
+	.ValidateOnStart();
+builder.Services.AddOptions<KafkaOptions>()
+	.Bind(configuration.GetSection(KafkaOptions.SectionName))
+	.ValidateDataAnnotations()
+	.ValidateOnStart();
 builder.Services.AddOptions<PostgresOptions>()
     .Bind(configuration.GetSection(PostgresOptions.Postgres))
     .ValidateDataAnnotations();
 
 builder.Services.AddPostgres();
 
-var minioOptions = configuration.GetSection("Minio").Get<MinioOptions>();
-builder.Services.AddSingleton<IMinioClient>(_ =>
-    new MinioClient()
-        .WithEndpoint(minioOptions!.Address)
-        .WithCredentials(minioOptions.AccessKey, minioOptions.SecretKey)
-        .WithSSL(minioOptions.Address.StartsWith("https"))
-        .Build());
+builder.Services.AddSingleton<IAmazonS3>(sp =>
+{
+	var o = sp.GetRequiredService<IOptions<S3Options>>().Value;
+	return new AmazonS3Client(
+		new BasicAWSCredentials(o.AccessKey, o.SecretKey),
+		new AmazonS3Config
+		{
+			ServiceURL = o.Address,
+			ForcePathStyle = true,
+			AuthenticationRegion = "us-east-1",
+			// AWS SDK v4 sends CRC checksums by default; S3-compatible servers need this off.
+			RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
+			ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
+		});
+});
 
 builder.Services.AddScoped<IGuidelineStorageRepository, GuidelineStorageRepository>();
 builder.Services.AddScoped<IGuidelineMetadataRepository, GuidelineMetadataRepository>();
-builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
 builder.Services.AddSingleton<IKafkaProducer, KafkaProducer>();
-builder.Services.AddHostedService<OutboxProcessorHostedService>();
 builder.Services.AddScoped<GuidelineAppService>();
 
+// Gaeco.Guideline.Contracts events: one classification per event, published one guideline at a time.
+builder.Services.AddSingleton<GuidelineFileReader>();
+builder.Services.AddSingleton<GuidelineParseGate>();
+builder.Services.AddSingleton<GuidelinePublicationSignal>();
+builder.Services.AddScoped<IGuidelinePublicationRepository, GuidelinePublicationRepository>();
+builder.Services.AddScoped<GuidelinePublisher>();
+builder.Services.AddSingleton<ITopicAdmin, KafkaTopicAdmin>();
+builder.Services.AddSingleton<ITopicReader, KafkaTopicReader>();
+builder.Services.AddScoped<GuidelineTopicReconciler>();
+builder.Services.AddHostedService<GuidelinePublicationHostedService>();
+
+#region Publication progress
+
+// Tells the clients how far the publication is, so that they can show that an upload is still
+// going out.
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<GuidelinePublicationProgress>();
+builder.Services.AddHostedService<ProgressBroadcastWorker>();
+
+#endregion Publication progress
+
+// Guidelines of up to 1 GB per file; the form around it needs a little more.
 builder.WebHost.ConfigureKestrel(options =>
 {
-	options.Limits.MaxRequestBodySize = 1073741824; // 1GB
+	options.Limits.MaxRequestBodySize = 1073741824 + 1048576; // 1GB + 1MB
 });
 
 builder.Services.Configure<FormOptions>(options =>
@@ -131,14 +181,23 @@ else
 }
 
 #region Authentication
-builder.Services.AddKeycloakAuthentication(options =>
-{
-	configuration.GetSection("Keycloak").Bind(options);
-});
+builder.Services.AddKeycloakAuthentication();
+// Was registered implicitly by AddControllers; endpoints require an authenticated user by default.
+builder.Services.AddAuthorization();
+// Changing the data model needs the admin role of the PlatformConfig client (AdminPolicy).
+builder.Services.AddSingleton<IAuthorizationHandler, AdminAuthorizationHandler>();
+builder.Services.AddAuthorizationBuilder()
+	.AddPolicy(AdminPolicy.Name, policy => policy
+		.RequireAuthenticatedUser()
+		.AddRequirements(new AdminRequirement()));
 
 #endregion
 
 var app = builder.Build();
+
+var keycloak = app.Services.GetRequiredService<IOptions<KeycloakOptions>>().Value;
+app.Logger.LogInformation("Keycloak client {ClientId}; admins: role {AdminRole} of {AdminClientId}.",
+	keycloak.ClientId, keycloak.AdminRole, keycloak.AdminClientId);
 
 using (var scope = app.Services.CreateScope())
 {
@@ -148,13 +207,16 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var context = services.GetRequiredService<GuidelineDbContext>();
-        await context.Database.MigrateAsync();
+        // A database without migrations (the in-memory one of the tests) is used as it is.
+        if (context.Database.IsRelational())
+            await context.Database.MigrateAsync();
         logger.LogInformation("Database Creation ensured.");
     }
     catch (Exception e)
     {
-        logger.LogError(e, "Database Creation failed!");
-        Console.WriteLine(e.Message);
+        // Not started on an old schema.
+        logger.LogCritical(e, "Migrating the database failed; the service does not start.");
+        throw;
     }
 }
 
@@ -175,28 +237,9 @@ var fwdOptions = new ForwardedHeadersOptions
 {
 	ForwardedHeaders = ForwardedHeaders.XForwardedHost | ForwardedHeaders.XForwardedProto
 };
-fwdOptions.KnownNetworks.Clear();
+fwdOptions.KnownIPNetworks.Clear();
 fwdOptions.KnownProxies.Clear();
 app.UseForwardedHeaders(fwdOptions);
-
-app.UseSwagger(c =>
-{
-	c.PreSerializeFilters.Add((swagger, httpReq) =>
-	{
-		var scheme = httpReq.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? httpReq.Scheme;
-		var host = httpReq.Headers["X-Forwarded-Host"].FirstOrDefault() ?? httpReq.Host.Value;
-		var basePath = httpReq.Headers["X-Forwarded-Prefix"].FirstOrDefault() ?? httpReq.PathBase.Value ?? string.Empty;
-
-		swagger.Servers = [
-			new OpenApiServer { Url = $"{scheme}://{host}{basePath}" }
-		];
-	});
-});
-app.UseSwaggerUI(options =>
-{
-	options.SwaggerEndpoint("v1/swagger.json", "v1");
-	options.RoutePrefix = "swagger";
-});
 
 app.UseHttpsRedirection();
 
@@ -205,9 +248,33 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapControllers();
+app.UseFastEndpoints();
+
+// Swagger UI at /swagger, document at /swagger/v1/swagger.json (as before with Swashbuckle).
+app.UseSwaggerGen(c =>
+{
+	// PlatformConfig generates its API client from this document (openapi-typescript-codegen).
+	c.Path = "/swagger/{documentName}/swagger.json";
+	c.PostProcess = (document, httpReq) =>
+	{
+		var scheme = httpReq.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? httpReq.Scheme;
+		var host = httpReq.Headers["X-Forwarded-Host"].FirstOrDefault() ?? httpReq.Host.Value;
+		var basePath = httpReq.Headers["X-Forwarded-Prefix"].FirstOrDefault() ?? httpReq.PathBase.Value ?? string.Empty;
+
+		document.Servers.Clear();
+		document.Servers.Add(new OpenApiServer { Url = $"{scheme}://{host}{basePath}" });
+	};
+});
 app.MapHealthChecks("/health");
+
+// Unauthenticated by design, see ProgressHub.
+app.MapHub<ProgressHub>("/hubs/progress");
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 await app.RunAsync();
+
+/// <summary>
+/// The application entry point; public so the endpoint tests can host it (FastEndpoints.Testing).
+/// </summary>
+public partial class Program;

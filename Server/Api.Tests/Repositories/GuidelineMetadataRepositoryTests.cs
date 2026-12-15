@@ -1,4 +1,4 @@
-// Copyright (c) 2025 Ekkodale GmbH. All rights reserved.
+﻿// Copyright (c) 2025 Ekkodale GmbH. All rights reserved.
 //
 // This file is part of the gaeco platform system.
 //
@@ -8,26 +8,27 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using GuidelineService.Api.Infrastructure;
-using GuidelineService.Api.Models;
-using GuidelineService.Api.Repositories;
+using Gaeco.Guideline.Api.Infrastructure;
+using Gaeco.Guideline.Api.Models;
+using Gaeco.Guideline.Api.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
-namespace GuidelineService.Api.Tests.Repositories;
+namespace Gaeco.Guideline.Api.Tests.Repositories;
 
 public class GuidelineMetadataRepositoryTests : IDisposable
 {
+    private readonly DbContextOptions<GuidelineDbContext> _options;
     private readonly GuidelineDbContext _context;
     private readonly GuidelineMetadataRepository _repo;
 
     public GuidelineMetadataRepositoryTests()
     {
-        var options = new DbContextOptionsBuilder<GuidelineDbContext>()
+        _options = new DbContextOptionsBuilder<GuidelineDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
 
-        _context = new GuidelineDbContext(options);
+        _context = new GuidelineDbContext(_options);
         _repo = new GuidelineMetadataRepository(_context);
     }
 
@@ -41,6 +42,26 @@ public class GuidelineMetadataRepositoryTests : IDisposable
         _repo.Add(guideline);
 
         Assert.Contains(guideline, _context.Guidelines.Local);
+    }
+
+    [Fact]
+    public async Task GetCurrentAsync_AfterAnotherContextCommitted_ReturnsTheNewValues()
+    {
+        var id = Guid.NewGuid();
+        _repo.Add(new GuidelineMetadata(id, "name", "name.json", "application/json",
+            "guidelines", "v1", "etag1", 100, DateTimeOffset.UtcNow));
+        await _repo.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        // Another request replaces the file, committing through its own context.
+        await using (var other = new GuidelineDbContext(_options))
+        {
+            var row = await other.Guidelines.SingleAsync(g => g.Id == id, TestContext.Current.CancellationToken);
+            row.ReplaceFile("name", "name.json", "v2", "etag2", 100, DateTimeOffset.UtcNow);
+            await other.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal("v1", (await _repo.GetByIdAsync(id, TestContext.Current.CancellationToken))!.ObjectKey);
+        Assert.Equal("v2", (await _repo.GetCurrentAsync(id, TestContext.Current.CancellationToken))!.ObjectKey);
     }
 
     [Fact]
@@ -65,9 +86,9 @@ public class GuidelineMetadataRepositoryTests : IDisposable
         _repo.Add(guideline1);
         _repo.Add(guideline2);
         _repo.Add(guideline3);
-        await _repo.SaveChangesAsync();
+        await _repo.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        var result = await _repo.GetAllAsync();
+        var result = await _repo.GetAllAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(3, result.Count);
         Assert.Equal(guideline3.Id, result[0].Id);
@@ -78,7 +99,7 @@ public class GuidelineMetadataRepositoryTests : IDisposable
     [Fact]
     public async Task GetAllAsync_WithNoGuidelines_ReturnsEmptyList()
     {
-        var result = await _repo.GetAllAsync();
+        var result = await _repo.GetAllAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(result);
     }
@@ -91,9 +112,9 @@ public class GuidelineMetadataRepositoryTests : IDisposable
             "guidelines", "id.json", "etag1", 100, DateTimeOffset.UtcNow);
 
         _repo.Add(guideline);
-        await _repo.SaveChangesAsync();
+        await _repo.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        var result = await _repo.GetByIdAsync(id);
+        var result = await _repo.GetByIdAsync(id, TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(id, result!.Id);
@@ -103,7 +124,7 @@ public class GuidelineMetadataRepositoryTests : IDisposable
     [Fact]
     public async Task GetByIdAsync_WithNonExistentId_ReturnsNull()
     {
-        var result = await _repo.GetByIdAsync(Guid.NewGuid());
+        var result = await _repo.GetByIdAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         Assert.Null(result);
     }
@@ -137,11 +158,11 @@ public class GuidelineMetadataRepositoryTests : IDisposable
             "guidelines", "id.json", "etag1", 100, DateTimeOffset.UtcNow);
 
         _repo.Add(guideline);
-        var changes = await _repo.SaveChangesAsync();
+        var changes = await _repo.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1, changes);
 
-        var result = await _repo.GetByIdAsync(id);
+        var result = await _repo.GetByIdAsync(id, TestContext.Current.CancellationToken);
         Assert.NotNull(result);
     }
 
@@ -153,21 +174,21 @@ public class GuidelineMetadataRepositoryTests : IDisposable
             "guidelines", "id.json", "etag1", 100, DateTimeOffset.UtcNow);
 
         _repo.Add(guideline);
-        await _repo.SaveChangesAsync();
+        await _repo.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         _repo.Remove(guideline);
-        var changes = await _repo.SaveChangesAsync();
+        var changes = await _repo.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1, changes);
 
-        var result = await _repo.GetByIdAsync(id);
+        var result = await _repo.GetByIdAsync(id, TestContext.Current.CancellationToken);
         Assert.Null(result);
     }
 
     [Fact]
     public async Task SaveChangesAsync_WithNoChanges_ReturnsZero()
     {
-        var changes = await _repo.SaveChangesAsync();
+        var changes = await _repo.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(0, changes);
     }
@@ -195,15 +216,15 @@ public class GuidelineMetadataRepositoryTests : IDisposable
             "guidelines", "original.json", "etag1", 100, DateTimeOffset.UtcNow);
 
         _repo.Add(originalGuideline);
-        await _repo.SaveChangesAsync();
+        await _repo.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        var retrieved = await _repo.GetByIdAsync(id);
+        var retrieved = await _repo.GetByIdAsync(id, TestContext.Current.CancellationToken);
         var newTime = DateTimeOffset.UtcNow.AddMinutes(1);
         retrieved!.ReplaceFile("newname", "newname.json", "newname.json", "etag2", 200, newTime);
 
-        await _repo.SaveChangesAsync();
+        await _repo.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        var updated = await _repo.GetByIdAsync(id);
+        var updated = await _repo.GetByIdAsync(id, TestContext.Current.CancellationToken);
         Assert.Equal("newname", updated!.Name);
         Assert.Equal("newname.json", updated.FileName);
         Assert.Equal("newname.json", updated.ObjectKey);

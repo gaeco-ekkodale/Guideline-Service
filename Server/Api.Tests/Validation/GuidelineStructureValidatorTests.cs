@@ -10,10 +10,10 @@
 
 using System.Linq;
 using Guideline.Model.Model;
-using GuidelineService.Api.Validation;
+using Gaeco.Guideline.Api.Validation;
 using Xunit;
 
-namespace GuidelineService.Tests.Validation;
+namespace Gaeco.Guideline.Api.Tests.Validation;
 
 public class GuidelineStructureValidatorTests
 {
@@ -22,9 +22,9 @@ public class GuidelineStructureValidatorTests
 	/// <summary>
 	/// Creates a minimal valid guideline with required fields populated.
 	/// </summary>
-	private static Guideline.Model.Model.Guideline CreateValidGuideline()
+	private static global::Guideline.Model.Model.Guideline CreateValidGuideline()
 	{
-		var guideline = new Guideline.Model.Model.Guideline();
+		var guideline = new global::Guideline.Model.Model.Guideline();
 		var domain = new Domain { Name = "TestDomain" };
 		guideline.Domain = domain;
 
@@ -34,7 +34,7 @@ public class GuidelineStructureValidatorTests
 		var prop = new PropertySimple
 		{
 			Name = "TestProperty",
-			StorageType = Guideline.Model.Enums.StorageType.String
+			StorageType = global::Guideline.Model.Enums.StorageType.String
 		};
 		domain.Properties.Add(prop);
 
@@ -83,7 +83,7 @@ public class GuidelineStructureValidatorTests
 	[Fact]
 	public void Validate_NullDomain_ReturnsError()
 	{
-		var guideline = new Guideline.Model.Model.Guideline();
+		var guideline = new global::Guideline.Model.Model.Guideline();
 		guideline.Domain = null!;
 
 		var result = GuidelineStructureValidator.Validate(guideline);
@@ -95,7 +95,7 @@ public class GuidelineStructureValidatorTests
 	[Fact]
 	public void Validate_NullClassifications_ReturnsError()
 	{
-		var guideline = new Guideline.Model.Model.Guideline();
+		var guideline = new global::Guideline.Model.Model.Guideline();
 		guideline.Domain = new Domain { Name = "Test" };
 		guideline.Domain.Classifications.Clear();
 
@@ -107,7 +107,7 @@ public class GuidelineStructureValidatorTests
 	[Fact]
 	public void Validate_EmptyClassifications_ReturnsError()
 	{
-		var guideline = new Guideline.Model.Model.Guideline();
+		var guideline = new global::Guideline.Model.Model.Guideline();
 		guideline.Domain = new Domain { Name = "Test" };
 		// Classifications is empty by default
 
@@ -252,7 +252,7 @@ public class GuidelineStructureValidatorTests
 	[Fact]
 	public void Validate_MultipleErrors_ReturnsAllErrors()
 	{
-		var guideline = new Guideline.Model.Model.Guideline();
+		var guideline = new global::Guideline.Model.Model.Guideline();
 		guideline.Identifier = null;
 		// null Identifier + domain with no classifications → 2 errors
 		guideline.Domain = new Domain { Name = "Test" };

@@ -11,17 +11,18 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace GuidelineService.Api.Models;
+namespace Gaeco.Guideline.Api.Models;
 
 /// <summary>
 /// Represents the metadata of an uploaded guideline. The guideline file itself is stored in
-/// object storage (MinIO); this entity holds the relational metadata persisted in Postgres.
+/// object storage (S3); this entity holds the relational metadata persisted in Postgres.
 /// </summary>
 [Table("guideline")]
 public class GuidelineMetadata
 {
 	/// <summary>
-	/// Gets the unique identifier of the guideline (server-generated GUID).
+	/// Gets the unique identifier of the guideline. This is the <c>Identifier</c> carried by the uploaded
+	/// guideline itself, so re-uploading the same guideline updates this entry instead of creating a new one.
 	/// </summary>
 	[Key]
 	[Column("id")]
@@ -109,9 +110,54 @@ public class GuidelineMetadata
 	}
 
 	/// <summary>
+	/// The classifications the file declares; null for a guideline stored before the counts were
+	/// kept, until the publication has read its file once.
+	/// </summary>
+	[Column("classification_count")]
+	public int? ClassificationCount
+	{
+		get; private set;
+	}
+
+	/// <summary>The properties the file declares; null as <see cref="ClassificationCount"/>.</summary>
+	[Column("property_count")]
+	public int? PropertyCount
+	{
+		get; private set;
+	}
+
+	/// <summary>The property sets the file declares; null as <see cref="ClassificationCount"/>.</summary>
+	[Column("property_set_count")]
+	public int? PropertySetCount
+	{
+		get; private set;
+	}
+
+	/// <summary>Who the guideline belongs to: a package ID or <see cref="GuidelineOwner.Admin"/>.</summary>
+	[Required]
+	[MaxLength(GuidelineOwner.MaxLength)]
+	[Column("owner")]
+	public string Owner { get; private set; } = GuidelineOwner.Admin;
+
+	/// <summary>The package the guideline was archived from; null while it is not archived.</summary>
+	[MaxLength(GuidelineOwner.MaxLength)]
+	[Column("archived_from")]
+	public string? ArchivedFrom
+	{
+		get; private set;
+	}
+
+	/// <summary>When the guideline was archived; null while it is not archived.</summary>
+	[Column("archived_at")]
+	public DateTimeOffset? ArchivedAt
+	{
+		get; private set;
+	}
+
+	/// <summary>
 	/// Initializes a new instance of the <see cref="GuidelineMetadata"/> class.
 	/// </summary>
-	/// <param name="id">The unique identifier of the guideline.</param>
+	/// <param name="id">The identifier of the guideline, taken from the guideline file.</param>
 	/// <param name="name">The display name derived from the file name.</param>
 	/// <param name="fileName">The original uploaded file name.</param>
 	/// <param name="contentType">The content type of the file.</param>
@@ -155,12 +201,38 @@ public class GuidelineMetadata
 		UpdatedAt = updatedAt;
 	}
 
+	/// <summary>Records what the stored file declares.</summary>
+	public void Declares(GuidelineCounts counts)
+	{
+		ClassificationCount = counts.Classifications;
+		PropertyCount = counts.Properties;
+		PropertySetCount = counts.PropertySets;
+	}
+
+	/// <summary>Makes <paramref name="owner"/> the owner of the guideline; it is no longer archived.</summary>
+	/// <param name="owner">A package ID or <see cref="GuidelineOwner.Admin"/>.</param>
+	public void OwnedBy(string owner)
+	{
+		Owner = owner;
+		ArchivedFrom = null;
+		ArchivedAt = null;
+	}
+
 	/// <summary>
-	/// Initializes a new instance of the <see cref="GuidelineMetadata"/> class.
+	/// Hands the guideline of a package to the admin and notes where it came from. A guideline the
+	/// admin owns already stays as it is.
 	/// </summary>
-	/// <remarks>
-	/// This constructor is required by Entity Framework Core for materialization.
-	/// </remarks>
+	/// <param name="archivedAt">When it is archived.</param>
+	public void Archive(DateTimeOffset archivedAt)
+	{
+		if (Owner == GuidelineOwner.Admin)
+			return;
+		ArchivedFrom = Owner;
+		ArchivedAt = archivedAt;
+		Owner = GuidelineOwner.Admin;
+	}
+
+	/// <remarks>Required by Entity Framework Core for materialization.</remarks>
 	private GuidelineMetadata()
 	{
 	}

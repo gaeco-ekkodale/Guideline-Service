@@ -10,7 +10,7 @@
 
 using System.Net;
 
-namespace GuidelineService.Api.Middleware;
+namespace Gaeco.Guideline.Api.Middleware;
 
 /// <summary>
 /// Middleware for handling exceptions globally and returning a standardized error response.

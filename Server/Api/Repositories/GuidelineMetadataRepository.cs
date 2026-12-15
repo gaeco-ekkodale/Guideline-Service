@@ -8,12 +8,12 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using GuidelineService.Api.Infrastructure;
-using GuidelineService.Api.Models;
-using GuidelineService.Api.Repositories.Interfaces;
+using Gaeco.Guideline.Api.Infrastructure;
+using Gaeco.Guideline.Api.Models;
+using Gaeco.Guideline.Api.Repositories.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
-namespace GuidelineService.Api.Repositories;
+namespace Gaeco.Guideline.Api.Repositories;
 
 /// <summary>
 /// Implements <see cref="IGuidelineMetadataRepository"/> using an Entity Framework Core context.
@@ -52,6 +52,19 @@ public class GuidelineMetadataRepository : IGuidelineMetadataRepository
 	{
 		return await _context.Guidelines.FirstOrDefaultAsync(g => g.Id == id, ct);
 	}
+
+	/// <inheritdoc />
+	public Task<GuidelineMetadata?> GetCurrentAsync(Guid id, CancellationToken ct = default) =>
+		_context.Guidelines.AsNoTracking().FirstOrDefaultAsync(g => g.Id == id, ct);
+
+	/// <inheritdoc />
+	public Task RecordCountsAsync(Guid id, string objectKey, GuidelineCounts counts, CancellationToken ct = default) =>
+		_context.Guidelines
+			.Where(g => g.Id == id && g.ObjectKey == objectKey)
+			.ExecuteUpdateAsync(set => set
+				.SetProperty(g => g.ClassificationCount, counts.Classifications)
+				.SetProperty(g => g.PropertyCount, counts.Properties)
+				.SetProperty(g => g.PropertySetCount, counts.PropertySets), ct);
 
 	/// <inheritdoc />
 	public void Remove(GuidelineMetadata guideline)
