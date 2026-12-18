@@ -447,3 +447,6 @@ _docker/*.zip
 # module it had been committed: 19 MB of a live Postgres data directory, plus the DataProtection
 # key ring.
 [Vv]olumes/
+
+# Local copy of _docker/nuget.config.example with a GitHub token
+/_docker/nuget.config

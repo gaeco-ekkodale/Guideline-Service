@@ -16,7 +16,7 @@ Memory, not throughput, limits this service.
 
 ## Runtime settings
 
-Runtime settings are `ENV` lines in `Server/Api/Dockerfile` and `Dockerfile_Pipe`; a deployment can
+Runtime settings are `ENV` lines in `Server/Api/Dockerfile` (the CI image sets the same); a deployment can
 override each:
 
 | Setting | Value | Why |

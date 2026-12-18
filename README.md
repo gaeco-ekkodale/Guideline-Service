@@ -6,7 +6,7 @@
   <em>Stores the gaeco guideline and serves the classifications and properties it defines.</em>
 
   [![License](https://img.shields.io/badge/license-fair--code-blue.svg)](LICENSE.md)
-  [![Version](https://img.shields.io/github/v/release/gaeco-ekkodale/core-guideline)](../../releases)
+  [![Version](https://img.shields.io/github/v/release/gaeco-ekkodale/Guideline-Service)](../../releases)
 
   [gaeco-ekkodale Organization](https://github.com/gaeco-ekkodale) · [All Repos](https://github.com/orgs/gaeco-ekkodale/repositories)
 </div>
@@ -45,7 +45,10 @@ docker compose up -d --build     # docker-compose.yml + docker-compose.override.
 ```
 
 The image restores the `Gaeco.*` and `Guideline.Model` packages with the build secret `nugetconfig`
-(`../../_docker/docker-compose-files/nuget.config`). Ports on `127.0.0.1`: API `5008`
+(`_docker/nuget.config`): copy `_docker/nuget.config.example` to
+`_docker/nuget.config` and add a GitHub token with `read:packages`.
+`Guideline.Model` is not published on GitHub Packages yet, so the service cannot be built outside
+ekkodale until it is. Ports on `127.0.0.1`: API `5008`
 (Swagger at `/swagger`), PostgreSQL `5027`.
 
 ```bash
@@ -59,7 +62,6 @@ dotnet test Gaeco.Guideline.sln      # Docker needed (Testcontainers)
 | `Packages/Contracts` | `Gaeco.Guideline.Contracts`: the Kafka contract ([README](Packages/Contracts/README.md)) |
 | `Packages/Projection` | `Gaeco.Guideline.Projection`: the topic as tables for consumers ([README](Packages/Projection/README.md)) |
 | `_docker` | Compose files, env schemas and the package manifest for the AppOrchestrator |
-| `_Eula` | End user license agreement |
 
 ## Documentation
 

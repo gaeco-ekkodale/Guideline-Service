@@ -9,8 +9,8 @@
 # under that license.
 
 # Local development: published host ports, http/localhost URLs and build-from-source.
-# `docker compose up` merges this file with docker-compose.yml, and the job package of
-# tools-app-registry merges both into the packaged -local variant.
+# `docker compose up` merges this file with docker-compose.yml, and the package build
+# merges both into the packaged -local variant.
 name: guideline
 services:
   guideline-postgres:
@@ -36,4 +36,6 @@ services:
 
 secrets:
   nugetconfig:
-    file: ../../_docker/docker-compose-files/nuget.config
+    # A nuget.config with feed credentials: _docker/nuget.config (git-ignored, from
+    # nuget.config.example).
+    file: ./nuget.config
